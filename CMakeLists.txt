@@ -7,10 +7,35 @@ endif()
 
 include(GNUInstallDirs)
 include(CTest)
+include(CheckCXXSourceCompiles)
 option(RODENT_NATIVE "Optimize for the build machine's CPU (not portable)" OFF)
 
 set(THREADS_PREFER_PTHREAD_FLAG TRUE)
 find_package(Threads REQUIRED)
+
+# Some 32-bit toolchains provide 64-bit atomic operations through libatomic.
+function(rodent_check_atomic64)
+    set(CMAKE_CXX_STANDARD 14)
+    set(CMAKE_CXX_STANDARD_REQUIRED ON)
+    set(CMAKE_CXX_EXTENSIONS OFF)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+    check_cxx_source_compiles([=[
+        #include <atomic>
+        #include <cstdint>
+        std::atomic<std::uint64_t> nodes{0};
+        int main() {
+            nodes.store(0);
+            nodes.fetch_add(1);
+            return nodes.load() == 1 ? 0 : 1;
+        }
+    ]=] RODENT_ATOMIC64_LINKS)
+endfunction()
+
+rodent_check_atomic64()
+set(rodent_runtime_libraries Threads::Threads)
+if(NOT RODENT_ATOMIC64_LINKS)
+    list(APPEND rodent_runtime_libraries atomic)
+endif()
 
 add_executable(rodentIV
     src/attacks.cpp
@@ -52,7 +77,7 @@ set_target_properties(rodentIV PROPERTIES
     CXX_EXTENSIONS NO
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
-target_link_libraries(rodentIV PRIVATE Threads::Threads)
+target_link_libraries(rodentIV PRIVATE ${rodent_runtime_libraries})
 
 # Find data even when the installation prefix is moved or overridden at install time.
 file(RELATIVE_PATH rodent_data_from_bin
